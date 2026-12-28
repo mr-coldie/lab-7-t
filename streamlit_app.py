@@ -39,6 +39,12 @@ def render_notice_body(body, key):
         st.markdown(body, unsafe_allow_html=False)
 
 
+def render_poll_summary(poll, key):
+    st.markdown(f'<div class="note-title">{html(poll["title"])}</div>', unsafe_allow_html=True)
+    if poll.get('description'):
+        render_notice_body(poll['description'], f'poll_{key}_{poll["id"]}')
+
+
 def render_song_description(body, song_id):
     with st.container(key=f'song_description_{song_id}'):
         st.markdown(body, unsafe_allow_html=False)
@@ -216,8 +222,6 @@ def stat(label, value, subtitle):
 
 def result_heatmap(state, poll):
     members = active_members(state)
-    if poll.get('description'):
-        st.markdown(f'<div class="note-body">{html(poll["description"])}</div>', unsafe_allow_html=True)
     progress = poll_response_progress(poll, members, state['availability'])
     st.caption(f"{poll['start_date']} ~ {poll['end_date']} · 30분 단위 · 한국 시간 · 전체 응답 {progress['complete']}/{progress['total']}명 · 일부 응답 {progress['partial']}명 · 미응답 {progress['pending']}명")
     slot_rows = (poll['end_minute'] - poll['start_minute']) // 30
@@ -241,7 +245,7 @@ def dashboard(state):
             upcoming = [p for p in state['polls'] if p['end_date'] >= datetime.now(KST).date().isoformat()]
             poll = next(iter(upcoming), None)
             if poll:
-                st.write(poll['title'])
+                render_poll_summary(poll, 'dashboard')
                 result_heatmap(state, poll)
             else:
                 st.info('진행 중인 일정 조율이 없어요. 관리자가 합주 일정에서 새 조율을 만들 수 있어요.')
@@ -283,6 +287,7 @@ def schedules(service, token, state):
             with st.form('new_poll'):
                 title = st.text_input('일정 제목', placeholder='예: 1월 첫째 주 합주', max_chars=80)
                 description = st.text_area('일정 설명 (선택)', placeholder='합주 장소, 준비할 곡, 전달할 내용을 적어 주세요.', max_chars=5000)
+                st.caption('Markdown 사용 가능: `**굵게**` · `*기울임*` · Enter 두 번으로 문단 나누기')
                 a, b = st.columns(2)
                 today = datetime.now(KST).date()
                 first = a.date_input('시작 날짜', value=today)
@@ -307,6 +312,7 @@ def schedules(service, token, state):
             with st.form(f'edit_poll_{scope_key}'):
                 edited_title = st.text_input('일정 제목', value=poll['title'], max_chars=80)
                 edited_description = st.text_area('일정 설명 (선택)', value=poll['description'], max_chars=5000)
+                st.caption('Markdown 사용 가능: `**굵게**` · `*기울임*` · Enter 두 번으로 문단 나누기')
                 a, b = st.columns(2)
                 edited_first = a.date_input('시작 날짜', value=date.fromisoformat(poll['start_date']))
                 edited_last = b.date_input('종료 날짜', value=date.fromisoformat(poll['end_date']))
@@ -322,7 +328,7 @@ def schedules(service, token, state):
     view, edit = st.tabs(['모두의 일정', '내 시간 입력'])
     with view:
         with st.container(border=True):
-            st.subheader(poll['title'])
+            render_poll_summary(poll, 'full')
             result_heatmap(state, poll)
         with st.expander('시간별 가능·불가능·미응답 목록을 표로 보기'):
             members = active_members(state)
@@ -338,6 +344,8 @@ def schedules(service, token, state):
             st.dataframe(df, hide_index=True, use_container_width=True)
             st.download_button('시간표 CSV 내려받기', df.to_csv(index=False).encode('utf-8-sig'), file_name='band_availability.csv', mime='text/csv')
     with edit:
+        with st.container(border=True):
+            render_poll_summary(poll, 'input')
         st.caption('저장하면 현재 표에서 체크한 칸은 가능, 체크하지 않은 칸은 불가능으로 반영돼요. 현재 범위 밖에 보관된 응답은 바뀌지 않아요. 새로 추가된 시간은 다시 저장하기 전까지 미응답이에요.')
         days = date_range(poll['start_date'], poll['end_date'])
         minutes = list(range(poll['start_minute'], poll['end_minute'], 30))
@@ -439,9 +447,8 @@ def songs_page(service, token, state):
                         if ok: flash('내 평가를 저장했어요.')
             with st.expander(f'멤버들의 생각 · {len(ratings)}/{len(members)}명'):
                 by_user = {r['user_id']: r for r in ratings}
-                for member in members:
-                    rating = by_user.get(member['id'])
-                    st.markdown(member_thought_html(member, rating), unsafe_allow_html=True)
+                thoughts = ''.join(member_thought_html(member, by_user.get(member['id'])) for member in members)
+                st.markdown(f'<div class="member-thought-list">{thoughts}</div>', unsafe_allow_html=True)
             if state['user']['role'] == 'admin' or state['user']['id'] == song['created_by']:
                 with st.expander('곡 정보 수정'):
                     with st.form(f'edit_song_{song["id"]}'):
