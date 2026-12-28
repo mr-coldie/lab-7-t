@@ -39,6 +39,20 @@ def render_notice_body(body, key):
         st.markdown(body, unsafe_allow_html=False)
 
 
+def render_song_description(body, song_id):
+    with st.container(key=f'song_description_{song_id}'):
+        st.markdown(body, unsafe_allow_html=False)
+
+
+def member_thought_html(member, rating):
+    score = f'{rating["score"]}점' if rating else '미평가'
+    body = rating['reason'] if rating else '아직 평가를 남기지 않았어요.'
+    body_html = html(body).replace('\r\n', '\n').replace('\r', '\n').replace('\n', '<br>')
+    muted = '' if rating else ' member-thought-pending'
+    return (f'<div class="member-thought"><span class="pill">{html(member["name"])} · {html(score)}</span>'
+            f'<div class="member-thought-body{muted}">{body_html}</div></div>')
+
+
 def secret_value(name, default=None):
     try:
         return st.secrets.get(name, default)
@@ -255,7 +269,7 @@ def dashboard(state):
     for index, song in enumerate(ranked[:3]):
         average, ratings = song_stats(state, song['id'])
         with columns[index], st.container(border=True):
-            st.markdown(song_header_html(song, member_name(state, song['created_by'])), unsafe_allow_html=True)
+            st.markdown(f'<div class="dashboard-song-title" title="{html(song["title"])}">{html(song["title"])}</div>', unsafe_allow_html=True)
             average_label = f'{average:.1f}' if average is not None else '—'
             st.markdown(f'<div class="score">★ {average_label}<small>{len(ratings)}/{len(members)}명 평가</small></div>', unsafe_allow_html=True)
             st.caption('곡의 자세한 의견과 평가는 선곡 보드에서 확인하세요.')
@@ -367,6 +381,7 @@ def songs_page(service, token, state):
             title = a.text_input('곡 제목', max_chars=150)
             artist = b.text_input('아티스트', max_chars=100)
             reason = st.text_area('추천 이유', placeholder='왜 우리 밴드와 함께 연주하고 싶은가요?', max_chars=2000)
+            st.caption('Markdown 사용 가능: `**굵게**` · `*기울임*` · `- 목록` · Enter 두 번으로 문단 나누기')
             link = st.text_input('참고 링크 (선택)', placeholder='https://...', max_chars=1000)
             if st.form_submit_button('곡 등록', type='primary'):
                 ok, _ = perform(service.create_song, token, title, artist, reason, link)
@@ -398,8 +413,7 @@ def songs_page(service, token, state):
             with score:
                 value = f'{average:.1f}' if average is not None else '—'
                 st.markdown(f'<div class="score">★ {value}</div><div class="subtle">{len(ratings)}/{len(members)}명 평가</div>', unsafe_allow_html=True)
-            reason_html = html(song['reason']).replace('\n', '<br>')
-            st.markdown(f'<div class="song-reason">{reason_html}</div>', unsafe_allow_html=True)
+            render_song_description(song['reason'], song['id'])
             if song['link']:
                 preview = youtube_preview(song['link'])
                 if preview:
@@ -427,11 +441,7 @@ def songs_page(service, token, state):
                 by_user = {r['user_id']: r for r in ratings}
                 for member in members:
                     rating = by_user.get(member['id'])
-                    st.markdown(f'<span class="pill">{html(member["name"])} · {rating["score"] if rating else "미평가"}{"점" if rating else ""}</span>', unsafe_allow_html=True)
-                    if rating:
-                        st.text(rating['reason'])
-                    else:
-                        st.caption('아직 평가를 남기지 않았어요.')
+                    st.markdown(member_thought_html(member, rating), unsafe_allow_html=True)
             if state['user']['role'] == 'admin' or state['user']['id'] == song['created_by']:
                 with st.expander('곡 정보 수정'):
                     with st.form(f'edit_song_{song["id"]}'):
@@ -439,6 +449,7 @@ def songs_page(service, token, state):
                         edited_title = a.text_input('곡 제목', value=song['title'], max_chars=150)
                         edited_artist = b.text_input('아티스트', value=song['artist'], max_chars=100)
                         edited_reason = st.text_area('추천 이유', value=song['reason'], max_chars=2000)
+                        st.caption('Markdown 사용 가능: `**굵게**` · `*기울임*` · `- 목록` · Enter 두 번으로 문단 나누기')
                         edited_link = st.text_input('참고 링크 (선택)', value=song['link'], placeholder='https://...', max_chars=1000)
                         st.caption('곡 정보를 수정해도 기존 멤버들의 점수와 의견은 유지돼요.')
                         if st.form_submit_button('곡 정보 저장', type='primary'):
