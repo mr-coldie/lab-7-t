@@ -9,6 +9,22 @@ def time_label(minute: int) -> str:
     return f'{minute // 60:02d}:{minute % 60:02d}'
 
 
+def poll_response_progress(poll: dict, members: list[dict], availability: list[dict]) -> dict:
+    """Count completion only within the currently visible dates and times."""
+    visible = set(poll_slots(poll))
+    answered = {member['id']: set() for member in members if member['active']}
+    for row in availability:
+        slot = (row['slot_date'], row['minute'])
+        if row['poll_id'] == poll['id'] and row['user_id'] in answered and slot in visible:
+            answered[row['user_id']].add(slot)
+    return {
+        'complete': sum(slots == visible for slots in answered.values()),
+        'partial': sum(bool(slots) and slots != visible for slots in answered.values()),
+        'pending': sum(not slots for slots in answered.values()),
+        'total': len(answered),
+    }
+
+
 def heatmap_html(poll: dict, members: list[dict], availability: list[dict]) -> str:
     rows = [r for r in availability if r['poll_id'] == poll['id']]
     lookup = {(r['slot_date'], r['minute'], r['user_id']): r['available'] for r in rows}

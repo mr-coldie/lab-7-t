@@ -28,6 +28,7 @@ SCHEMA = (
         last_attempt BIGINT NOT NULL, blocked_until BIGINT NOT NULL DEFAULT 0)""",
     """CREATE TABLE IF NOT EXISTS polls (
         id TEXT PRIMARY KEY, title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '', revision BIGINT NOT NULL DEFAULT 0,
         start_date TEXT NOT NULL, end_date TEXT NOT NULL,
         start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL,
         created_by TEXT NOT NULL REFERENCES users(id), created_at BIGINT NOT NULL)""",
@@ -139,6 +140,17 @@ class Database:
                         tx.execute(f'REVOKE ALL ON SCHEMA backstage FROM {role}')
             for statement in SCHEMA:
                 tx.execute(statement)
+            # Additive, repeatable upgrade for databases created before descriptions
+            # and revision checks existed. Existing polls and responses stay intact.
+            if self.postgres:
+                columns = {row['column_name'] for row in tx.all(
+                    "SELECT column_name FROM information_schema.columns WHERE table_schema='backstage' AND table_name='polls'")}
+            else:
+                columns = {row['name'] for row in tx.all('PRAGMA table_info(polls)')}
+            if 'description' not in columns:
+                tx.execute("ALTER TABLE polls ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            if 'revision' not in columns:
+                tx.execute('ALTER TABLE polls ADD COLUMN revision BIGINT NOT NULL DEFAULT 0')
             if self.postgres:
                 tx.execute('REVOKE ALL ON ALL TABLES IN SCHEMA backstage FROM PUBLIC')
                 for role in ('anon', 'authenticated'):

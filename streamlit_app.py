@@ -16,7 +16,7 @@ import streamlit.components.v1 as components
 
 from bandroom.database import Database
 from bandroom.service import AppError, BandService, date_range, poll_slots, youtube_preview
-from bandroom.timetable import heatmap_html, time_label
+from bandroom.timetable import heatmap_html, time_label, poll_response_progress
 
 ROOT = Path(__file__).parent
 KST = ZoneInfo('Asia/Seoul')
@@ -36,10 +36,17 @@ def secret_value(name, default=None):
 
 
 @st.cache_resource(show_spinner=False)
-def make_service(postgres_config, local_path, setup_key):
+def make_database(postgres_config, local_path, schema_version):
+    # schema_version is included in Streamlit's cache key so upgrades run once.
     database = Database(postgres=postgres_config, sqlite_path=local_path)
     database.initialize()
-    return BandService(database, setup_key)
+    return database
+
+
+def make_service(postgres_config, local_path, setup_key):
+    # Cache the stateless storage only. Service objects must pick up new methods
+    # after a source update instead of keeping an instance of the previous class.
+    return BandService(make_database(postgres_config, local_path, 2), setup_key)
 
 
 def get_service():
@@ -184,8 +191,10 @@ def stat(label, value, subtitle):
 
 def result_heatmap(state, poll):
     members = active_members(state)
-    submitted = [r for r in state['responses'] if r['poll_id'] == poll['id']]
-    st.caption(f"{poll['start_date']} ~ {poll['end_date']} · 30분 단위 · 한국 시간 · {len(submitted)}/{len(members)}명 응답")
+    if poll.get('description'):
+        st.markdown(f'<div class="note-body">{html(poll["description"])}</div>', unsafe_allow_html=True)
+    progress = poll_response_progress(poll, members, state['availability'])
+    st.caption(f"{poll['start_date']} ~ {poll['end_date']} · 30분 단위 · 한국 시간 · 전체 응답 {progress['complete']}/{progress['total']}명 · 일부 응답 {progress['partial']}명 · 미응답 {progress['pending']}명")
     slot_rows = (poll['end_minute'] - poll['start_minute']) // 30
     components.html(heatmap_html(poll, members, state['availability']), height=min(760, max(470, slot_rows * 30 + 155)), scrolling=True)
 
@@ -244,6 +253,7 @@ def schedules(service, token, state):
         with st.expander('＋ 새 합주 일정 조율 만들기', expanded=not state['polls']):
             with st.form('new_poll'):
                 title = st.text_input('일정 제목', placeholder='예: 1월 첫째 주 합주', max_chars=80)
+                description = st.text_area('일정 설명 (선택)', placeholder='합주 장소, 준비할 곡, 전달할 내용을 적어 주세요.', max_chars=5000)
                 a, b = st.columns(2)
                 today = datetime.now(KST).date()
                 first = a.date_input('시작 날짜', value=today)
@@ -253,7 +263,7 @@ def schedules(service, token, state):
                 end = d.selectbox('종료 시간', list(range(30, 1441, 30)), index=45, format_func=time_label)
                 st.caption('최대 14일, 00:00~24:00 중 30분 간격으로 조율할 수 있어요.')
                 if st.form_submit_button('일정 조율 만들기', type='primary'):
-                    ok, _ = perform(service.create_poll, token, title, first.isoformat(), last.isoformat(), begin, end)
+                    ok, _ = perform(service.create_poll, token, title, first.isoformat(), last.isoformat(), begin, end, description)
                     if ok: flash('새 일정 조율을 만들었어요.')
     if not state['polls']:
         st.info('아직 일정 조율이 없어요. 관리자가 첫 일정을 만들면 여기에 나타나요.')
@@ -261,6 +271,25 @@ def schedules(service, token, state):
     polls = {p['id']: p for p in state['polls']}
     poll_id = st.selectbox('일정 선택', list(polls), format_func=lambda key: polls[key]['title'])
     poll = polls[poll_id]
+    poll_version = poll['revision']
+    scope_key = f'{poll_id}_{poll_version}'
+    if admin:
+        with st.expander('일정 정보 수정 · 설명 / 날짜 / 시간 범위'):
+            with st.form(f'edit_poll_{scope_key}'):
+                edited_title = st.text_input('일정 제목', value=poll['title'], max_chars=80)
+                edited_description = st.text_area('일정 설명 (선택)', value=poll['description'], max_chars=5000)
+                a, b = st.columns(2)
+                edited_first = a.date_input('시작 날짜', value=date.fromisoformat(poll['start_date']))
+                edited_last = b.date_input('종료 날짜', value=date.fromisoformat(poll['end_date']))
+                c, d = st.columns(2)
+                edited_begin = c.selectbox('시작 시간', list(range(0, 1440, 30)), index=poll['start_minute'] // 30, format_func=time_label)
+                edited_end = d.selectbox('종료 시간', list(range(30, 1441, 30)), index=poll['end_minute'] // 30 - 1, format_func=time_label)
+                st.caption('표시할 날짜·시간 범위만 바꿔요. 범위 밖으로 숨겨지는 응답도 보관되며, 다시 넓히면 복원돼요. 새로 추가된 칸은 응답 전까지 미응답으로 표시돼요.')
+                if st.form_submit_button('일정 정보 저장', type='primary'):
+                    ok, _ = perform(service.update_poll, token, poll_id, edited_title,
+                                    edited_first.isoformat(), edited_last.isoformat(), edited_begin, edited_end,
+                                    edited_description, expected_revision=poll_version)
+                    if ok: flash('일정 정보를 수정했어요. 기존 멤버의 시간표는 보관돼요.')
     view, edit = st.tabs(['모두의 일정', '내 시간 입력'])
     with view:
         with st.container(border=True):
@@ -280,29 +309,29 @@ def schedules(service, token, state):
             st.dataframe(df, hide_index=True, use_container_width=True)
             st.download_button('시간표 CSV 내려받기', df.to_csv(index=False).encode('utf-8-sig'), file_name='band_availability.csv', mime='text/csv')
     with edit:
-        st.caption('체크한 칸은 가능, 체크하지 않은 칸은 불가능으로 저장돼요. 한 번도 저장하지 않은 멤버는 미응답으로 보여요.')
+        st.caption('저장하면 현재 표에서 체크한 칸은 가능, 체크하지 않은 칸은 불가능으로 반영돼요. 현재 범위 밖에 보관된 응답은 바뀌지 않아요. 새로 추가된 시간은 다시 저장하기 전까지 미응답이에요.')
         days = date_range(poll['start_date'], poll['end_date'])
         minutes = list(range(poll['start_minute'], poll['end_minute'], 30))
         weekdays = ['월', '화', '수', '목', '금', '토', '일']
         labels = {day: f"{date.fromisoformat(day).strftime('%m/%d')} ({weekdays[date.fromisoformat(day).weekday()]})" for day in days}
         current = {(r['slot_date'], r['minute']) for r in state['availability'] if r['poll_id'] == poll_id and r['user_id'] == state['user']['id'] and r['available']}
-        seed_key, revision_key = f'seed_{poll_id}', f'revision_{poll_id}'
+        seed_key, revision_key = f'seed_{scope_key}', f'revision_{scope_key}'
         a, b, _ = st.columns([1, 1, 3])
-        if a.button('모두 가능', key=f'all_{poll_id}'):
+        if a.button('모두 가능', key=f'all_{scope_key}'):
             st.session_state[seed_key] = set(poll_slots(poll))
             st.session_state[revision_key] = st.session_state.get(revision_key, 0) + 1
-        if b.button('모두 해제', key=f'none_{poll_id}'):
+        if b.button('모두 해제', key=f'none_{scope_key}'):
             st.session_state[seed_key] = set()
             st.session_state[revision_key] = st.session_state.get(revision_key, 0) + 1
         base = st.session_state.get(seed_key, current)
         frame = pd.DataFrame({'시간': [time_label(m) + '~' + time_label(m + 30) for m in minutes], **{labels[day]: [(day, m) in base for m in minutes] for day in days}})
-        with st.form(f'availability_{poll_id}'):
+        with st.form(f'availability_{scope_key}'):
             edited = st.data_editor(frame, hide_index=True, num_rows='fixed', disabled=['시간'], use_container_width=True,
-                height=min(680, 40 + len(minutes) * 35), key=f"editor_{poll_id}_{st.session_state.get(revision_key, 0)}",
+                height=min(680, 40 + len(minutes) * 35), key=f"editor_{scope_key}_{st.session_state.get(revision_key, 0)}",
                 column_config={labels[day]: st.column_config.CheckboxColumn(labels[day], help=f'{day}에 가능한 시간을 체크하세요.', width='small') for day in days})
             if st.form_submit_button('내 시간 저장', type='primary'):
                 selected = {(day, minute) for i, minute in enumerate(minutes) for day in days if bool(edited.iloc[i][labels[day]])}
-                ok, _ = perform(service.save_availability, token, poll_id, selected)
+                ok, _ = perform(service.save_availability, token, poll_id, selected, expected_revision=poll_version)
                 if ok:
                     st.session_state.pop(seed_key, None)
                     st.session_state[revision_key] = st.session_state.get(revision_key, 0) + 1
@@ -397,8 +426,12 @@ def songs_page(service, token, state):
                         edited_link = st.text_input('참고 링크 (선택)', value=song['link'], placeholder='https://...', max_chars=1000)
                         st.caption('곡 정보를 수정해도 기존 멤버들의 점수와 의견은 유지돼요.')
                         if st.form_submit_button('곡 정보 저장', type='primary'):
-                            ok, _ = perform(service.update_song, token, song['id'], edited_title, edited_artist, edited_reason, edited_link)
-                            if ok: flash('곡 정보를 수정했어요.')
+                            update_song = getattr(service, 'update_song', None)
+                            if not callable(update_song):
+                                st.error('곡 수정 기능의 서버 업데이트가 반영되지 않았어요. 운영자가 bandroom/service.py를 교체하고 Streamlit 앱을 Reboot해 주세요.')
+                            else:
+                                ok, _ = perform(update_song, token, song['id'], edited_title, edited_artist, edited_reason, edited_link)
+                                if ok: flash('곡 정보를 수정했어요.')
                 with st.expander('이 곡 삭제'):
                     confirmed = st.checkbox('이 곡과 모든 평가가 삭제됨을 확인했어요.', key=f'delete_song_check_{song["id"]}')
                     if st.button('곡 삭제', key=f'delete_song_{song["id"]}', disabled=not confirmed):

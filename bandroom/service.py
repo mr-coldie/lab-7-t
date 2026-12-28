@@ -281,34 +281,55 @@ class BandService:
             self._actor(tx, token, admin=True)
             tx.execute("UPDATE workspace SET name=? WHERE id='main'", (name,))
 
-    def create_poll(self, token: str, title: str, start_date: str, end_date: str, start_minute: int, end_minute: int) -> str:
+    def create_poll(self, token: str, title: str, start_date: str, end_date: str, start_minute: int, end_minute: int, description: str = '') -> str:
         date_range(start_date, end_date)
         require(type(start_minute) is int and type(end_minute) is int and 0 <= start_minute < end_minute <= 1440
                 and start_minute % 30 == end_minute % 30 == 0, '시작·종료 시간은 30분 단위로 선택해 주세요.')
         title, poll_id = clean(title, '일정 제목', 1, 80), str(uuid4())
+        description = clean(description, '일정 설명', 0, 5000)
         with self.db.transaction(write=True) as tx:
             actor = self._actor(tx, token, admin=True)
-            tx.execute('INSERT INTO polls(id,title,start_date,end_date,start_minute,end_minute,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
-                       (poll_id, title, start_date, end_date, start_minute, end_minute, actor['id'], int(time.time())))
+            tx.execute('INSERT INTO polls(id,title,start_date,end_date,start_minute,end_minute,description,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                       (poll_id, title, start_date, end_date, start_minute, end_minute, description, actor['id'], int(time.time())))
         return poll_id
+
+    def update_poll(self, token: str, poll_id: str, title: str, start_date: str, end_date: str,
+                    start_minute: int, end_minute: int, description: str = '', expected_revision: int | None = None):
+        date_range(start_date, end_date)
+        require(type(start_minute) is int and type(end_minute) is int and 0 <= start_minute < end_minute <= 1440
+                and start_minute % 30 == end_minute % 30 == 0, '시작·종료 시간은 30분 단위로 선택해 주세요.')
+        title, description = clean(title, '일정 제목', 1, 80), clean(description, '일정 설명', 0, 5000)
+        with self.db.transaction(write=True) as tx:
+            self._actor(tx, token, admin=True)
+            poll = tx.one('SELECT * FROM polls WHERE id=?' + (' FOR UPDATE' if tx.postgres else ''), (poll_id,))
+            require(poll is not None, '일정 조율을 찾을 수 없어요.')
+            require(expected_revision is None or expected_revision == poll['revision'],
+                    '다른 관리자가 일정을 변경했어요. 새로고침 후 다시 수정해 주세요.')
+            # Only change the visible window. Never delete or rewrite availability.
+            tx.execute('''UPDATE polls SET title=?,description=?,start_date=?,end_date=?,start_minute=?,end_minute=?,
+                revision=revision+1 WHERE id=?''', (title, description, start_date, end_date, start_minute, end_minute, poll_id))
 
     def delete_poll(self, token: str, poll_id: str):
         with self.db.transaction(write=True) as tx:
             self._actor(tx, token, admin=True)
             tx.execute('DELETE FROM polls WHERE id=?', (poll_id,))
 
-    def save_availability(self, token: str, poll_id: str, selected: set[tuple[str, int]]):
+    def save_availability(self, token: str, poll_id: str, selected: set[tuple[str, int]], expected_revision: int | None = None):
         require(isinstance(selected, (set, list, tuple)), '올바른 시간표가 아니에요.')
         with self.db.transaction(write=True) as tx:
             actor = self._actor(tx, token)
-            poll = tx.one('SELECT * FROM polls WHERE id=?', (poll_id,))
+            poll = tx.one('SELECT * FROM polls WHERE id=?' + (' FOR UPDATE' if tx.postgres else ''), (poll_id,))
             require(poll is not None, '일정 조율을 찾을 수 없어요.')
+            require(expected_revision is None or expected_revision == poll['revision'],
+                    '일정 범위나 설명이 변경됐어요. 새로고침 후 새 시간표에서 다시 저장해 주세요.')
             allowed = set(poll_slots(poll))
             require(len(selected) <= len(allowed) and all(isinstance(s, tuple) and len(s) == 2 and isinstance(s[0], str) and type(s[1]) is int for s in selected), '올바른 시간표가 아니에요.')
             selected = set(selected)
             require(selected <= allowed, '일정 범위를 벗어난 시간이 있어요.')
-            tx.execute('DELETE FROM availability WHERE poll_id=? AND user_id=?', (poll_id, actor['id']))
-            tx.many('INSERT INTO availability(poll_id,user_id,slot_date,minute,available) VALUES(?,?,?,?,?)',
+            # Update submitted cells only; retain every response outside the current
+            # date/time window so it can reappear after a future expansion.
+            tx.many('''INSERT INTO availability(poll_id,user_id,slot_date,minute,available) VALUES(?,?,?,?,?)
+                ON CONFLICT(poll_id,user_id,slot_date,minute) DO UPDATE SET available=excluded.available''',
                     [(poll_id, actor['id'], day, minute, int((day, minute) in selected)) for day, minute in sorted(allowed)])
             tx.execute('''INSERT INTO responses(poll_id,user_id,updated_at) VALUES(?,?,?)
                 ON CONFLICT(poll_id,user_id) DO UPDATE SET updated_at=excluded.updated_at''', (poll_id, actor['id'], int(time.time())))
