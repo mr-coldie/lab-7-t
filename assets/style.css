@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
 html,body,[data-testid="stAppViewContainer"]{font-family:'DM Sans','Noto Sans KR',sans-serif}
-.block-container{max-width:1400px;padding-top:2.3rem;padding-bottom:3rem}
+/* Keep the shared page content below Streamlit's fixed toolbar. */
+.block-container,[data-testid="stMainBlockContainer"]{max-width:1400px;padding-top:calc(6rem + env(safe-area-inset-top,0px))!important;padding-bottom:3rem}
 h1,h2,h3{letter-spacing:-.045em}h1{font-size:2.05rem!important;font-weight:700!important}h2{font-size:1.25rem!important}h3{font-size:1.08rem!important}
 [data-testid="stSidebar"]{background:#20392d;color:#dbe7d1;border-right:0}
 [data-testid="stSidebar"] h1,[data-testid="stSidebar"] h2,[data-testid="stSidebar"] h3,[data-testid="stSidebar"] p,[data-testid="stSidebar"] label{color:#dce8d3!important}
@@ -22,7 +23,7 @@ h1,h2,h3{letter-spacing:-.045em}h1{font-size:2.05rem!important;font-weight:700!i
 .sleeve:after{content:'PLAY\A TOGETHER.';white-space:pre;position:absolute;top:50px;left:10px;font-weight:800;font-size:23px;line-height:1;color:#385432;letter-spacing:-1.5px;transform:rotate(-90deg)}
 .stat{padding:19px 22px;background:#fff;border:1px solid #e0e7d6;border-radius:13px;margin-bottom:20px;min-height:120px}.stat .label{font-size:12px;color:#8d9980;margin-bottom:8px}.stat .value{font-family:'DM Sans',sans-serif;font-size:31px;line-height:1.25;font-weight:650;letter-spacing:-1px;color:#3f5e31}.stat .sub{font-size:11px;color:#a1ab94;margin-top:6px}
 .subtle{font-size:12px;color:#99a58b;line-height:1.9}.pill{display:inline-flex;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:600;color:#648447;background:#edf5e1;margin-bottom:8px}
-.song-title{font-size:17px;font-weight:650;letter-spacing:-.5px;margin:3px 0 5px;line-height:1.6;color:#374d2c}.song-artist{font-size:12px;color:#99a48c;margin-bottom:15px}.song-reason{font-size:13px;color:#829172;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;margin:13px 0 18px;min-height:45px}.score{font-family:'DM Sans',sans-serif;font-weight:650;font-size:20px;color:#7a9c48}.score small{font:400 11px 'Noto Sans KR',sans-serif;color:#9ba78d;margin-left:8px}
+.song-title{font-size:18px;font-weight:650;letter-spacing:-.5px;margin:3px 0 5px;line-height:1.6;color:#263923;overflow-wrap:anywhere}.song-recommender{font-size:13px;font-weight:400;color:#78836f;margin:3px 0 8px;line-height:1.7}.song-reason{font-size:16px;font-weight:400;color:#111;line-height:1.85;overflow-wrap:anywhere;margin:12px 0 18px}.score{font-family:'DM Sans',sans-serif;font-weight:650;font-size:20px;color:#7a9c48}.score small{font:400 11px 'Noto Sans KR',sans-serif;color:#9ba78d;margin-left:8px}
 .note-title{font-size:17px;font-weight:600;line-height:1.7;letter-spacing:-.3px;margin:0 0 8px;overflow-wrap:anywhere}.note-body{font-size:14px;color:#718362;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere;margin:15px 0}
 .person-tag{display:inline-block;padding:7px 10px;margin:3px 5px 3px 0;border-radius:7px;background:#eff4e7;color:#627d4b;font-size:13px}
 .footer{border-top:1px solid #e0e7d7;padding-top:20px;margin-top:35px;color:#a2ad94;font-size:10px;letter-spacing:.8px;display:flex;justify-content:space-between}
@@ -31,4 +32,17 @@ h1,h2,h3{letter-spacing:-.045em}h1{font-size:2.05rem!important;font-weight:700!i
 .login-heading{margin:20px 0 22px}.login-heading h2{font-size:26px!important;line-height:1.6;letter-spacing:-1px}.login-heading p{font-size:13px;color:#93a082;line-height:1.9;margin:8px 0 0}
 button[kind="primary"]{background:#31593e;border-color:#31593e}button[kind="primary"]:hover{background:#25462f;border-color:#25462f}
 @media(max-width:900px){.block-container{padding-left:1.2rem;padding-right:1.2rem}.login-hero{min-height:510px;padding:30px 25px;margin-right:5px}.login-hero h1{font-size:30px!important}.login-hero .record{right:3px;opacity:.8}.login-hero .sleeve{right:80px}.hero p{max-width:70%}.hero .record{right:17px;opacity:.7}.hero .sleeve{right:89px}.hero h2{font-size:23px!important}}
-@media(max-width:640px){.block-container{padding-top:1.5rem}.intro h1{font-size:24px}.intro p{font-size:12px}.hero{padding:24px;min-height:205px}.hero .record{right:-43px;opacity:.5;top:20px}.hero .sleeve{right:27px;top:32px;opacity:.6}.hero p{font-size:11px;max-width:79%}.hero h2{font-size:24px!important}.stat{padding:17px 20px;min-height:105px;margin-bottom:8px}.stat .value{font-size:29px}.login-hero{min-height:285px;margin:0;padding:27px}.login-hero h1{font-size:28px!important;margin-top:25px!important}.login-hero .brand{font-size:20px;margin-bottom:15px}.login-hero p{font-size:11px;margin-top:12px}.login-hero .record{right:-27px;bottom:20px;width:147px;height:147px;opacity:.35}.login-hero .record:before{inset:46px}.login-hero .sleeve{display:none}.login-heading{margin:15px 0 20px}.login-heading h2{font-size:24px!important}.song-title{font-size:16px}.footer{font-size:9px}.footer span:last-child{display:none}}
+@media(max-width:640px){.block-container,[data-testid="stMainBlockContainer"]{padding-top:calc(5.5rem + env(safe-area-inset-top,0px))!important}.intro h1{font-size:24px}.intro p{font-size:12px}.hero{padding:24px;min-height:205px}.hero .record{right:-43px;opacity:.5;top:20px}.hero .sleeve{right:27px;top:32px;opacity:.6}.hero p{font-size:11px;max-width:79%}.hero h2{font-size:24px!important}.stat{padding:17px 20px;min-height:105px;margin-bottom:8px}.stat .value{font-size:29px}.login-hero{min-height:285px;margin:0;padding:27px}.login-hero h1{font-size:28px!important;margin-top:25px!important}.login-hero .brand{font-size:20px;margin-bottom:15px}.login-hero p{font-size:11px;margin-top:12px}.login-hero .record{right:-27px;bottom:20px;width:147px;height:147px;opacity:.35}.login-hero .record:before{inset:46px}.login-hero .sleeve{display:none}.login-heading{margin:15px 0 20px}.login-heading h2{font-size:24px!important}.song-title{font-size:17px}.song-reason{font-size:15px}.footer{font-size:9px}.footer span:last-child{display:none}}
+
+/* Leave room for the fixed toolbar on page loads, anchors and small screens. */
+[data-testid="stMain"],section.main{scroll-padding-top:6rem}
+.intro,.login-hero,.login-heading{scroll-margin-top:6rem}
+/* Scope notice typography to the native Markdown containers. */
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"]{font-size:16px;line-height:1.85;color:#222;overflow-wrap:anywhere}
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"] p{font-size:inherit;line-height:inherit;color:inherit;white-space:pre-wrap;margin:0 0 1em}
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"] p:last-child{margin-bottom:0}
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"] li{line-height:1.85;color:inherit}
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"] strong{font-weight:750}
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"] em{font-style:italic}
+[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"] a{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:640px){[class*="st-key-notice_body_"] [data-testid="stMarkdownContainer"]{font-size:15px}}

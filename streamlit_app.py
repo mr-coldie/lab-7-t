@@ -28,6 +28,17 @@ def html(value):
     return escape(str(value), quote=True)
 
 
+def song_header_html(song, recommender):
+    return (f'<div class="song-title">{html(song["title"])} — {html(song["artist"])}</div>'
+            f'<div class="song-recommender">{html(recommender)} 추천</div>')
+
+
+def render_notice_body(body, key):
+    # Native Markdown preserves paragraphs and formatting without allowing raw HTML.
+    with st.container(key=f'notice_body_{key}'):
+        st.markdown(body, unsafe_allow_html=False)
+
+
 def secret_value(name, default=None):
     try:
         return st.secrets.get(name, default)
@@ -229,7 +240,11 @@ def dashboard(state):
                 if notice['pinned']:
                     st.markdown('<span class="pill">고정 공지</span>', unsafe_allow_html=True)
                 st.markdown(f'<div class="note-title">{html(notice["title"])}</div>', unsafe_allow_html=True)
-                st.text(notice['body'][:130] + ('…' if len(notice['body']) > 130 else ''))
+                if len(notice['body']) > 400:
+                    with st.expander('공지 본문 보기'):
+                        render_notice_body(notice['body'], f'dashboard_{notice["id"]}')
+                else:
+                    render_notice_body(notice['body'], f'dashboard_{notice["id"]}')
                 st.caption(f"{member_name(state, notice['created_by'])} · {date_text(notice['created_at'])}")
                 st.divider()
     st.subheader('함께 연주하고 싶은 곡')
@@ -240,7 +255,7 @@ def dashboard(state):
     for index, song in enumerate(ranked[:3]):
         average, ratings = song_stats(state, song['id'])
         with columns[index], st.container(border=True):
-            st.markdown(f'<div class="song-title">{html(song["title"])}</div><div class="song-artist">{html(song["artist"])}</div>', unsafe_allow_html=True)
+            st.markdown(song_header_html(song, member_name(state, song['created_by'])), unsafe_allow_html=True)
             average_label = f'{average:.1f}' if average is not None else '—'
             st.markdown(f'<div class="score">★ {average_label}<small>{len(ratings)}/{len(members)}명 평가</small></div>', unsafe_allow_html=True)
             st.caption('곡의 자세한 의견과 평가는 선곡 보드에서 확인하세요.')
@@ -379,11 +394,12 @@ def songs_page(service, token, state):
         with st.container(border=True):
             head, score = st.columns([4, 1])
             with head:
-                st.markdown(f'<div class="song-title">{html(song["title"])}</div><div class="song-artist">{html(song["artist"])} · {html(member_name(state, song["created_by"]))} 추천</div>', unsafe_allow_html=True)
+                st.markdown(song_header_html(song, member_name(state, song['created_by'])), unsafe_allow_html=True)
             with score:
                 value = f'{average:.1f}' if average is not None else '—'
                 st.markdown(f'<div class="score">★ {value}</div><div class="subtle">{len(ratings)}/{len(members)}명 평가</div>', unsafe_allow_html=True)
-            st.markdown(f'<div class="song-reason">{html(song["reason"])}</div>', unsafe_allow_html=True)
+            reason_html = html(song['reason']).replace('\n', '<br>')
+            st.markdown(f'<div class="song-reason">{reason_html}</div>', unsafe_allow_html=True)
             if song['link']:
                 preview = youtube_preview(song['link'])
                 if preview:
@@ -447,6 +463,7 @@ def notices_page(service, token, state):
             with st.form('new_notice'):
                 title = st.text_input('공지 제목', max_chars=150)
                 body = st.text_area('공지 내용', height=180, max_chars=10000)
+                st.caption('Markdown 사용 가능: `**굵게**` · `*기울임*` · `- 목록` · Enter 두 번으로 문단 사이에 빈 줄')
                 pinned = st.checkbox('상단에 고정')
                 if st.form_submit_button('공지 등록', type='primary'):
                     ok, _ = perform(service.save_notice, token, title, body, pinned)
@@ -464,12 +481,13 @@ def notices_page(service, token, state):
                 st.markdown('<span class="pill">고정 공지</span>', unsafe_allow_html=True)
             st.markdown(f'<div class="note-title">{html(notice["title"])}</div>', unsafe_allow_html=True)
             st.caption(f"{member_name(state, notice['created_by'])} · {date_text(notice['created_at'])}" + (' · 수정됨' if notice['updated_at'] != notice['created_at'] else ''))
-            st.markdown(f'<div class="note-body">{html(notice["body"])}</div>', unsafe_allow_html=True)
+            render_notice_body(notice['body'], f'full_{notice["id"]}')
             if admin:
                 with st.expander('공지 수정'):
                     with st.form(f'edit_notice_{notice["id"]}'):
                         updated_title = st.text_input('제목', value=notice['title'], max_chars=150)
                         updated_body = st.text_area('내용', value=notice['body'], height=160, max_chars=10000)
+                        st.caption('Markdown 사용 가능: `**굵게**` · `*기울임*` · Enter 두 번으로 빈 줄')
                         updated_pin = st.checkbox('상단 고정', value=bool(notice['pinned']))
                         if st.form_submit_button('수정 저장', type='primary'):
                             ok, _ = perform(service.save_notice, token, updated_title, updated_body, updated_pin, notice['id'])
