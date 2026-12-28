@@ -7,7 +7,7 @@ import hmac
 import re
 import secrets
 import time
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 from uuid import uuid4
 
 from .database import Database
@@ -49,6 +49,51 @@ def hash_password(password: str, salt: str) -> str:
 
 def public_user(user: dict) -> dict:
     return {k: user[k] for k in ('id', 'username', 'name', 'instrument', 'role', 'must_change', 'active', 'created_at')}
+
+
+def reference_link(value: str) -> str:
+    value = clean(value, '참고 링크', 0, 1000)
+    if value:
+        try:
+            parsed = urlparse(value)
+            valid = parsed.scheme in ('http', 'https') and bool(parsed.hostname)
+        except ValueError:
+            valid = False
+        require(valid, '참고 링크는 http 또는 https 주소를 입력해 주세요.')
+    return value
+
+
+def youtube_preview(link: str) -> dict | None:
+    """Derive a still thumbnail and external link without retrieving video/audio."""
+    if not isinstance(link, str):
+        return None
+    try:
+        parsed = urlparse(link)
+        host = (parsed.hostname or '').lower().rstrip('.')
+        if parsed.scheme not in ('http', 'https') or parsed.username or parsed.password:
+            return None
+        if parsed.port not in (None, 80 if parsed.scheme == 'http' else 443):
+            return None
+        parts = [unquote(part) for part in parsed.path.strip('/').split('/') if part]
+        video_id = None
+        if host in ('youtu.be', 'www.youtu.be') and len(parts) == 1:
+            video_id = parts[0]
+        elif host in ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'):
+            if parts == ['watch']:
+                video_id = parse_qs(parsed.query).get('v', [None])[0]
+            elif len(parts) == 2 and parts[0] in ('shorts', 'live', 'embed'):
+                video_id = parts[1]
+        elif host in ('youtube-nocookie.com', 'www.youtube-nocookie.com') and len(parts) == 2 and parts[0] == 'embed':
+            video_id = parts[1]
+        if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+            return None
+    except (ValueError, TypeError):
+        return None
+    return {
+        'video_id': video_id,
+        'thumbnail': f'https://i.ytimg.com/vi/{video_id}/hqdefault.jpg',
+        'url': link.strip(),
+    }
 
 
 def date_range(start: str, end: str) -> list[str]:
@@ -270,16 +315,24 @@ class BandService:
 
     def create_song(self, token: str, title: str, artist: str, reason: str, link: str = '') -> str:
         title, artist = clean(title, '곡 제목', 1, 150), clean(artist, '아티스트', 1, 100)
-        reason, link = clean(reason, '추천 이유', 1, 2000), clean(link, '참고 링크', 0, 1000)
-        if link:
-            parsed = urlparse(link)
-            require(parsed.scheme in ('http', 'https') and bool(parsed.netloc), '참고 링크는 http 또는 https 주소를 입력해 주세요.')
+        reason, link = clean(reason, '추천 이유', 1, 2000), reference_link(link)
         song_id = str(uuid4())
         with self.db.transaction(write=True) as tx:
             actor = self._actor(tx, token)
             tx.execute('INSERT INTO songs(id,title,artist,reason,link,created_by,created_at) VALUES(?,?,?,?,?,?,?)',
                        (song_id, title, artist, reason, link, actor['id'], int(time.time())))
         return song_id
+
+    def update_song(self, token: str, song_id: str, title: str, artist: str, reason: str, link: str = ''):
+        title, artist = clean(title, '곡 제목', 1, 150), clean(artist, '아티스트', 1, 100)
+        reason, link = clean(reason, '추천 이유', 1, 2000), reference_link(link)
+        with self.db.transaction(write=True) as tx:
+            actor = self._actor(tx, token)
+            song = tx.one('SELECT * FROM songs WHERE id=?', (song_id,))
+            require(song is not None, '곡을 찾을 수 없어요.')
+            require(actor['role'] == 'admin' or actor['id'] == song['created_by'], '곡을 등록한 멤버와 관리자만 수정할 수 있어요.')
+            tx.execute('UPDATE songs SET title=?,artist=?,reason=?,link=? WHERE id=?',
+                       (title, artist, reason, link, song_id))
 
     def save_rating(self, token: str, song_id: str, score: int, reason: str):
         require(type(score) is int and 1 <= score <= 5, '점수는 1~5점으로 선택해 주세요.')

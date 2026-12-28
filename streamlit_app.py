@@ -15,7 +15,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from bandroom.database import Database
-from bandroom.service import AppError, BandService, date_range, poll_slots
+from bandroom.service import AppError, BandService, date_range, poll_slots, youtube_preview
 from bandroom.timetable import heatmap_html, time_label
 
 ROOT = Path(__file__).parent
@@ -356,7 +356,20 @@ def songs_page(service, token, state):
                 st.markdown(f'<div class="score">★ {value}</div><div class="subtle">{len(ratings)}/{len(members)}명 평가</div>', unsafe_allow_html=True)
             st.markdown(f'<div class="song-reason">{html(song["reason"])}</div>', unsafe_allow_html=True)
             if song['link']:
-                st.link_button('참고 링크 열기', song['link'])
+                preview = youtube_preview(song['link'])
+                if preview:
+                    st.markdown(
+                        f'<a href="{html(preview["url"])}" target="_blank" rel="noopener noreferrer" '
+                        f'aria-label="{html(song["title"])} 유튜브에서 열기" '
+                        'style="display:block;max-width:400px;margin:8px 0 10px;text-decoration:none">'
+                        f'<img src="{html(preview["thumbnail"])}" '
+                        f'alt="{html(song["title"])} — {html(song["artist"])} 유튜브 썸네일" '
+                        'loading="lazy" referrerpolicy="no-referrer" '
+                        'style="display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px">'
+                        '</a>', unsafe_allow_html=True)
+                    st.link_button('YouTube에서 열기', preview['url'])
+                else:
+                    st.link_button('참고 링크 열기', song['link'])
             with st.expander('내 평가 수정하기' if mine else '내 점수와 이유 남기기'):
                 st.caption('1점: 하고 싶지 않아요 · 3점: 보통이에요 · 5점: 꼭 하고 싶어요. 평가 이유도 함께 입력해 주세요.')
                 with st.form(f'rating_{song["id"]}'):
@@ -375,6 +388,17 @@ def songs_page(service, token, state):
                     else:
                         st.caption('아직 평가를 남기지 않았어요.')
             if state['user']['role'] == 'admin' or state['user']['id'] == song['created_by']:
+                with st.expander('곡 정보 수정'):
+                    with st.form(f'edit_song_{song["id"]}'):
+                        a, b = st.columns(2)
+                        edited_title = a.text_input('곡 제목', value=song['title'], max_chars=150)
+                        edited_artist = b.text_input('아티스트', value=song['artist'], max_chars=100)
+                        edited_reason = st.text_area('추천 이유', value=song['reason'], max_chars=2000)
+                        edited_link = st.text_input('참고 링크 (선택)', value=song['link'], placeholder='https://...', max_chars=1000)
+                        st.caption('곡 정보를 수정해도 기존 멤버들의 점수와 의견은 유지돼요.')
+                        if st.form_submit_button('곡 정보 저장', type='primary'):
+                            ok, _ = perform(service.update_song, token, song['id'], edited_title, edited_artist, edited_reason, edited_link)
+                            if ok: flash('곡 정보를 수정했어요.')
                 with st.expander('이 곡 삭제'):
                     confirmed = st.checkbox('이 곡과 모든 평가가 삭제됨을 확인했어요.', key=f'delete_song_check_{song["id"]}')
                     if st.button('곡 삭제', key=f'delete_song_{song["id"]}', disabled=not confirmed):
